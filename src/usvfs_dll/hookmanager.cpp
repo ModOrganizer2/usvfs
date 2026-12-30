@@ -223,6 +223,9 @@ void HookManager::installStub(HMODULE module1, HMODULE module2,
 
 void HookManager::initHooks()
 {
+  // has to be done before anything can use the hooks
+  keepReplacements(m_Context.redirectionTable());
+
   TrampolinePool::initialize();
 
   HookLib::TrampolinePool::instance().setBlock(true);

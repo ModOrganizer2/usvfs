@@ -71,7 +71,9 @@ static const unsigned int LINKFLAG_REPLACE =
                  // or inside a replaced directory (ERROR_ALREADY_EXISTS), the first
                  // link is kept until usvfsClearVirtualMappings() is called.
                  // This has to be linked before starting the processes that use it,
-                 // otherwise renaming files by handle isn't covered
+                 // otherwise renaming files by handle isn't covered. A process keeps
+                 // using the replaced directories it was started with, even if the
+                 // links are cleared or changed while it is running
 
 extern "C"
 {

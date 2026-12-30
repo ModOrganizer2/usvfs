@@ -508,6 +508,32 @@ TEST(ReplaceFolderOrderTest, ReplaceFolderOrderTest)
                                               "shared.sav"));
 }
 
+TEST(ReplaceFolderClearTest, ReplaceFolderClearTest)
+{
+  const auto saves = parameters.data() / "saves";
+  const auto docs  = parameters.data() / "docs";
+
+  ASSERT_TRUE(exists(docs / "mod.txt"));
+
+  // let the test runner clear all the links
+  HandleGuard started = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"usvfs_test_started");
+  HandleGuard cleared = OpenEventW(SYNCHRONIZE, FALSE, L"usvfs_test_cleared");
+  ASSERT_TRUE(SetEvent(started));
+  ASSERT_EQ(WAIT_OBJECT_0, WaitForSingleObject(cleared, 30000));
+
+  // regular links are gone
+  ASSERT_FALSE(exists(docs / "mod.txt"));
+
+  // the replaced folder is not
+  EXPECT_THAT(list_names(saves),
+              ::testing::UnorderedElementsAre("profile.sav", "shared.sav"));
+  EXPECT_FALSE(exists(saves / "real.sav"));
+
+  write_content(saves / "shared.sav", "overwritten");
+  write_content(saves / "handle.tmp", "renamed by handle");
+  EXPECT_TRUE(rename_by_handle(saves / "handle.tmp", saves / "handle.sav"));
+}
+
 int main(int argc, char* argv[])
 {
   testing::InitGoogleTest(&argc, argv);

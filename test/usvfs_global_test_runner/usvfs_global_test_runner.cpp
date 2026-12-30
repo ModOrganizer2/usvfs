@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <string>
 
@@ -118,6 +119,35 @@ TEST_F(UsvfsGlobalTest, ReplaceFolderOrderTest)
     ASSERT_TRUE(usvfsVirtualLinkDirectoryStatic(
         other.c_str(), data.c_str(), LINKFLAG_CREATETARGET | LINKFLAG_RECURSIVE));
   });
+}
+
+// a running process must not get access to the actual folder when the links are
+// cleared, e.g. because they are about to be rebuilt for another process
+//
+TEST_F(UsvfsGlobalTest, ReplaceFolderClearTest)
+{
+  const auto data        = ActualFolder() / "data";
+  const auto data_before = snapshot(data);
+  ASSERT_FALSE(data_before.empty());
+
+  const HANDLE started = CreateEventW(nullptr, TRUE, FALSE, L"usvfs_test_started");
+  const HANDLE cleared = CreateEventW(nullptr, TRUE, FALSE, L"usvfs_test_cleared");
+  ASSERT_TRUE(started != nullptr && cleared != nullptr);
+
+  auto clear = std::async(std::launch::async, [&] {
+    if (WaitForSingleObject(started, 30000) == WAIT_OBJECT_0) {
+      usvfsClearVirtualMappings();
+      SetEvent(cleared);
+    }
+  });
+
+  EXPECT_EQ(0, Run());
+  clear.wait();
+  CloseHandle(started);
+  CloseHandle(cleared);
+
+  EXPECT_EQ(data_before, snapshot(data));
+  ASSERT_DIRECTORY_EQ(ExpectedFolder(), ActualFolder());
 }
 
 TEST_F(UsvfsGlobalTest, ReplaceFolderTwiceTest)

@@ -117,4 +117,12 @@ using RedirectionTreeContainer = shared::TreeContainer<RedirectionTree>;
 std::wstring findReplacement(const RedirectionTreeContainer& table,
                              const fs::path& path);
 
+/**
+ * @brief remember the directories that are currently replaced for the lifetime of this
+ *   process, findReplacement() then uses these even if the links are cleared, which
+ *   also happens temporarily when they are rebuilt while the process is running
+ * @note this is not thread-safe, it has to be called before installing any hooks
+ */
+void keepReplacements(const RedirectionTreeContainer& table);
+
 }  // namespace usvfs
