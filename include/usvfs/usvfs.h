@@ -70,6 +70,8 @@ static const unsigned int LINKFLAG_REPLACE =
                  // (ERROR_INVALID_PARAMETER) or if the destination is already replaced
                  // or inside a replaced directory (ERROR_ALREADY_EXISTS), the first
                  // link is kept until usvfsClearVirtualMappings() is called.
+                 // This has to be linked before starting the processes that use it,
+                 // otherwise renaming files by handle isn't covered
 
 extern "C"
 {

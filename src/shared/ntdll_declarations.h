@@ -374,6 +374,7 @@ typedef enum _FILE_INFORMATION_CLASS
   FileStandardInformation               = 5,
   FileNameInformation                   = 9,
   FileRenameInformation                 = 10,
+  FileLinkInformation                   = 11,
   FileNamesInformation                  = 12,
   FileAllInformation                    = 18,
   FileObjectIdInformation               = 29,
@@ -383,6 +384,8 @@ typedef enum _FILE_INFORMATION_CLASS
   FileNormalizedNameInformation         = 48,
   FileIdExtdDirectoryInformation        = 60,
   FileIdExtdBothDirectoryInformation    = 63,
+  FileRenameInformationEx               = 65,
+  FileLinkInformationEx                 = 72,
   FileId64ExtdDirectoryInformation      = 78,
   FileId64ExtdBothDirectoryInformation  = 79,
   FileIdAllExtdDirectoryInformation     = 80,
@@ -568,6 +571,10 @@ using NtQueryInformationByName_type = NTSTATUS(WINAPI*)(
     HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation,
     ULONG Length, FILE_INFORMATION_CLASS FileInformationClass);
 
+using NtSetInformationFile_type = NTSTATUS(WINAPI*)(
+    HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation,
+    ULONG Length, FILE_INFORMATION_CLASS FileInformationClass);
+
 using NtOpenFile_type   = NTSTATUS(WINAPI*)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
                                             PIO_STATUS_BLOCK, ULONG, ULONG);
 using NtCreateFile_type = NTSTATUS(WINAPI*)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
@@ -595,6 +602,7 @@ extern NtQueryAttributesFile_type NtQueryAttributesFile;
 extern NtQueryObject_type NtQueryObject;
 extern NtQueryInformationFile_type NtQueryInformationFile;
 extern NtQueryInformationByName_type NtQueryInformationByName;
+extern NtSetInformationFile_type NtSetInformationFile;
 extern NtOpenFile_type NtOpenFile;
 extern NtCreateFile_type NtCreateFile;
 extern NtClose_type NtClose;

@@ -94,6 +94,26 @@ DWORD attributes_error(const std::filesystem::path& path)
   return attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
 }
 
+// rename a file using a handle instead of MoveFileEx(), replaces existing files
+bool rename_by_handle(const std::filesystem::path& from,
+                      const std::filesystem::path& to)
+{
+  HandleGuard hdl = CreateFileW(from.c_str(), DELETE, FILE_SHARE_READ, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+  const DWORD name_size = static_cast<DWORD>(to.native().size() * sizeof(WCHAR));
+  std::vector<char> buffer(sizeof(FILE_RENAME_INFO) + name_size);
+
+  auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
+
+  info->ReplaceIfExists = TRUE;
+  info->FileNameLength  = name_size;
+  memcpy(info->FileName, to.c_str(), name_size);
+
+  return SetFileInformationByHandle(hdl, FileRenameInfo, info,
+                                    static_cast<DWORD>(buffer.size()));
+}
+
 TEST(BasicTest, SimpleTest)
 {
   const auto data = parameters.data();
@@ -350,10 +370,36 @@ TEST(ReplaceFolderTest, Rename)
   ASSERT_FALSE(exists(saves / "rename.tmp"));
   ASSERT_CONTENT_EQ("renamed", saves / "rename.sav");
 
+  write_content(saves / "handle.tmp", "renamed by handle");
+  ASSERT_TRUE(rename_by_handle(saves / "handle.tmp", saves / "handle.sav"));
+  ASSERT_FALSE(exists(saves / "handle.tmp"));
+  ASSERT_CONTENT_EQ("renamed by handle", saves / "handle.sav");
+
   // a folder that also exists in the actual folder, which must not show up afterwards
   rename(saves / "AutoSave", saves / "ManualSave");
   ASSERT_FALSE(exists(saves / "AutoSave"));
   ASSERT_CONTENT_EQ("profile sav.dat", saves / "ManualSave" / "sav.dat");
+}
+
+TEST(ReplaceFolderTest, ReplaceFileApi)
+{
+  const auto saves    = parameters.data() / "saves";
+  const auto replaced = saves / "replaced.sav";
+  const auto temp     = saves / "replaced.tmp";
+  const auto backup   = saves / "replaced.bak";
+
+  write_content(temp, "first replacement");
+  ASSERT_TRUE(ReplaceFileW(replaced.c_str(), temp.c_str(), backup.c_str(), 0, nullptr,
+                           nullptr));
+  ASSERT_FALSE(exists(temp));
+  ASSERT_CONTENT_EQ("first replacement", replaced);
+  ASSERT_CONTENT_EQ("profile replaced.sav", backup);
+
+  write_content(temp, "second replacement");
+  ASSERT_TRUE(
+      ReplaceFileW(replaced.c_str(), temp.c_str(), nullptr, 0, nullptr, nullptr));
+  ASSERT_FALSE(exists(temp));
+  ASSERT_CONTENT_EQ("second replacement", replaced);
 }
 
 TEST(ReplaceFolderTest, Copy)
@@ -362,6 +408,10 @@ TEST(ReplaceFolderTest, Copy)
 
   ASSERT_TRUE(copy_file(parameters.data() / "docs" / "real.txt", saves / "copied.sav"));
   ASSERT_CONTENT_EQ("real real.txt", saves / "copied.sav");
+
+  ASSERT_TRUE(CreateHardLinkW((saves / "linked.sav").c_str(),
+                              (saves / "profile.sav").c_str(), nullptr));
+  ASSERT_CONTENT_EQ("profile profile.sav", saves / "linked.sav");
 }
 
 TEST(ReplaceFolderTest, Delete)
@@ -432,7 +482,8 @@ TEST(ReplaceFolderChildTest, ReplaceFolderChildTest)
   ASSERT_FALSE(exists(saves / "keep.sav"));
   ASSERT_CONTENT_EQ("profile profile.sav", saves / "profile.sav");
 
-  write_content(saves / "child.sav", "child");
+  write_content(saves / "child.tmp", "child");
+  ASSERT_TRUE(rename_by_handle(saves / "child.tmp", saves / "child.sav"));
 }
 
 // this is run multiple times with the links being added in a different order
