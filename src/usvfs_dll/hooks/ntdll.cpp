@@ -151,6 +151,20 @@ std::ostream& operator<<(std::ostream& os, POBJECT_ATTRIBUTES attr)
   return operator<<(os, *attr->ObjectName);
 }
 
+// same as usvfs::findReplacement() but for nt paths (starting with \??\)
+std::wstring findNtReplacement(const usvfs::HookContext::ConstPtr& context,
+                               const UnicodeString& inPath)
+{
+  LPCWSTR path = static_cast<LPCWSTR>(inPath);
+  if ((wcsncmp(path, LR"(\\?\)", 4) != 0) && (wcsncmp(path, LR"(\??\)", 4) != 0)) {
+    return {};
+  }
+
+  const std::wstring target =
+      usvfs::findReplacement(context->redirectionTable(), path + 4);
+  return target.empty() ? target : LR"(\??\)" + target;
+}
+
 RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
                              const usvfs::HookCallContext& callContext,
                              const UnicodeString& inPath)
@@ -160,6 +174,13 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
   result.redirected = false;
 
   if (callContext.active()) {
+    const std::wstring replacement = findNtReplacement(context, inPath);
+    if (!replacement.empty()) {
+      result.path       = replacement;
+      result.redirected = true;
+      return result;
+    }
+
     // see if the file exists in the redirection tree
     std::string lookupPath = ush::string_cast<std::string>(
         static_cast<LPCWSTR>(result.path) + 4, ush::CodePage::UTF8);
@@ -428,6 +449,13 @@ void gatherVirtualEntries(const UnicodeString& dirName,
       (wcsncmp(dirNameW, LR"(\??\)", 4) == 0)) {
     dirNameW += 4;
   }
+
+  // a replaced directory has no virtual entries, the regular search is already using
+  // the source of the link
+  if (!usvfs::findReplacement(redir, dirNameW).empty()) {
+    return;
+  }
+
   auto node = redir->findNode(boost::filesystem::path(dirNameW));
   if (node.get() != nullptr) {
     std::string searchPattern =

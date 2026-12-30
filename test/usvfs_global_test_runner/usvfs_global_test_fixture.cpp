@@ -179,11 +179,26 @@ void UsvfsGlobalTest::PrepareMapping() const
 
   // by default, only create overwrite if present
   SetUpOverwrite(false);
+
+  if (exists(m_replace_folder)) {
+    for (const auto& folder : std::filesystem::directory_iterator(m_replace_folder)) {
+      const auto destination = m_data_folder / folder.path().filename();
+      if (!usvfsVirtualLinkDirectoryStatic(folder.path().c_str(), destination.c_str(),
+                                           LINKFLAG_REPLACE)) {
+        throw std::runtime_error{
+            std::format("failed to replace {}", destination.string())};
+      }
+    }
+  }
 }
 
-int UsvfsGlobalTest::Run() const
+int UsvfsGlobalTest::Run(const std::function<void()>& addLinks) const
 {
   PrepareMapping();
+
+  if (addLinks) {
+    addLinks();
+  }
 
   const auto res = spawn_usvfs_hooked_process(
       path_to_usvfs_global_test(), {std::format(L"--gtest_filter={}.*", m_group),

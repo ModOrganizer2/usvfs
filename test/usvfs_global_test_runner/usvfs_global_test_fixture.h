@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -32,7 +33,10 @@ public:
 
   // run the test, return the exit code of the google test process
   //
-  int Run() const;
+  // addLinks is called after linking the default folders and can be used to add more
+  // links
+  //
+  int Run(const std::function<void()>& addLinks = {}) const;
 
   // return the path to the folder containing the expected results
   //
@@ -55,6 +59,8 @@ private:
   // - a data folder
   // - [optional] a mods folder containing a set of folders that should be mounted
   // - [optional] an overwrite folder that should be mounted as overwrite
+  // - [optional] a replace folder, each folder inside of it should replace the folder
+  //   with the same name in the data folder
   //
   void PrepareFileSystem() const;
 
@@ -79,4 +85,5 @@ private:
   std::filesystem::path m_data_folder      = m_temporary_folder / "data";
   std::filesystem::path m_mods_folder      = m_temporary_folder / "mods";
   std::filesystem::path m_overwrite_folder = m_temporary_folder / "overwrite";
+  std::filesystem::path m_replace_folder   = m_temporary_folder / "replace";
 };

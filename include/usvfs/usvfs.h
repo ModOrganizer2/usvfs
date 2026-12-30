@@ -58,6 +58,18 @@ static const unsigned int LINKFLAG_FAILIFSKIPPED =
                  // the skip file suffixes or skip directories list in
                  // the sharedparameters class, those lists are checked during virtual
                  // linking
+static const unsigned int LINKFLAG_REPLACE =
+    0x00000020;  // if set, the source directory replaces the destination directory
+                 // instead of being merged with it: any path below the destination is
+                 // looked up in the source and only there, whether it exists or not,
+                 // so files in the actual destination can't be seen or modified.
+                 // only relevant when linking directories, always includes
+                 // sub-directories. Skip lists and other links to the destination or
+                 // below it have no effect, no matter which one is added first.
+                 // linking fails if one of the directories contains the other one
+                 // (ERROR_INVALID_PARAMETER) or if the destination is already replaced
+                 // or inside a replaced directory (ERROR_ALREADY_EXISTS), the first
+                 // link is kept until usvfsClearVirtualMappings() is called.
 
 extern "C"
 {

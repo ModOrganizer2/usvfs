@@ -408,7 +408,7 @@ BOOL WINAPI usvfs::hook_GetFileAttributesExW(LPCWSTR lpFileName,
   // If the original target's parent folder doesn't actually exist it may exist in the
   // the virtualized sense, or if we rerouted the query the parent of the original path
   // might exist while the parent of the rerouted path might not:
-  if (!res && fixedError == ERROR_PATH_NOT_FOUND) {
+  if (!res && fixedError == ERROR_PATH_NOT_FOUND && !reroute.isReplaced()) {
     // first query original file parent (if we rerouted it):
     fs::path originalParent = canonicalFile.parent_path();
     WIN32_FILE_ATTRIBUTE_DATA parentAttr;
@@ -505,7 +505,8 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
   // If the original target's parent folder doesn't actually exist it may exist in the
   // the virtualized sense, or if we rerouted the query the parent of the original path
   // might exist while the parent of the rerouted path might not:
-  if (res == INVALID_FILE_ATTRIBUTES && fixedError == ERROR_PATH_NOT_FOUND) {
+  if (res == INVALID_FILE_ATTRIBUTES && fixedError == ERROR_PATH_NOT_FOUND &&
+      !reroute.isReplaced()) {
     // first query original file parent (if we rerouted it):
     fs::path originalParent = canonicalFile.parent_path();
     DWORD attr;

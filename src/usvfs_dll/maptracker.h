@@ -97,6 +97,7 @@ class RerouteW
   LPCWSTR m_FileName{nullptr};
   bool m_PathCreated{false};
   bool m_NewReroute{false};
+  bool m_Replaced{false};
 
   RedirectionTree::NodePtrT m_FileNode;
 
@@ -107,7 +108,7 @@ public:
       : m_Buffer(std::move(reference.m_Buffer)),
         m_RealPath(std::move(reference.m_RealPath)), m_Rerouted(reference.m_Rerouted),
         m_PathCreated(reference.m_PathCreated), m_NewReroute(reference.m_NewReroute),
-        m_FileNode(std::move(reference.m_FileNode))
+        m_Replaced(reference.m_Replaced), m_FileNode(std::move(reference.m_FileNode))
   {
     m_FileName           = reference.m_FileName != nullptr ? m_Buffer.c_str() : nullptr;
     reference.m_FileName = nullptr;
@@ -120,6 +121,7 @@ public:
     m_Rerouted    = reference.m_Rerouted;
     m_PathCreated = reference.m_PathCreated;
     m_NewReroute  = reference.m_NewReroute;
+    m_Replaced    = reference.m_Replaced;
     m_FileName    = reference.m_FileName != nullptr ? m_Buffer.c_str() : nullptr;
     m_FileNode    = std::move(reference.m_FileNode);
     return *this;
@@ -135,6 +137,11 @@ public:
   bool wasRerouted() const { return m_Rerouted; }
 
   bool newReroute() const { return m_NewReroute; }
+
+  // true if the path is inside a directory that was linked with LINKFLAG_REPLACE. Such
+  // paths are always resolved through that link, so they are never mapped individually
+  // and don't need to be tracked when they are deleted
+  bool isReplaced() const { return m_Replaced; }
 
   void insertMapping(const HookContext::Ptr& context, bool directory = false)
   {
@@ -165,6 +172,9 @@ public:
 
   void removeMapping(const HookContext::ConstPtr& readContext, bool directory = false)
   {
+    if (isReplaced())
+      return;
+
     bool addToDelete     = false;
     bool dontAddToDelete = false;
 
@@ -400,6 +410,9 @@ public:
       const auto& lookupPath = canonizePath(absolutePath(inPath));
       result.m_RealPath      = lookupPath.wstring();
 
+      if (!inverse && result.applyReplacement(context, lookupPath))
+        return result;
+
       result.m_Buffer = k32DeleteTracker.lookup(result.m_RealPath);
       bool found      = !result.m_Buffer.empty();
       if (found) {
@@ -438,6 +451,22 @@ public:
 
     if (inPath)
       result.m_FileName = result.m_Buffer.c_str();
+    return result;
+  }
+
+  // only reroutes paths inside a directory that was linked with LINKFLAG_REPLACE
+  static RerouteW createReplaced(const HookContext::ConstPtr& context,
+                                 const HookCallContext& callContext, LPCWSTR inPath)
+  {
+    RerouteW result;
+
+    if (interestingPath(inPath) && callContext.active() &&
+        context->redirectionTable()->hasFlag(shared::FLAG_REPLACE)) {
+      const auto& lookupPath = canonizePath(absolutePath(inPath));
+      result.m_RealPath      = lookupPath.wstring();
+      result.applyReplacement(context, lookupPath);
+    }
+
     return result;
   }
 
@@ -533,6 +562,20 @@ public:
   }
 
 private:
+  bool applyReplacement(const HookContext::ConstPtr& context,
+                        const fs::path& lookupPath)
+  {
+    std::wstring target = findReplacement(context->redirectionTable(), lookupPath);
+    if (target.empty())
+      return false;
+
+    m_Buffer   = std::move(target);
+    m_FileName = m_Buffer.c_str();
+    m_Rerouted = true;
+    m_Replaced = true;
+    return true;
+  }
+
   struct FindCreateTarget
   {
     RedirectionTree::NodePtrT target;
@@ -560,6 +603,15 @@ public:
       empty
     };
     Open open = Open::existing;
+
+    // in a replaced directory only the source matters, so the original call does the
+    // right thing for every disposition once it is rerouted. In particular this must
+    // not return false, the caller might then use the path of the actual destination
+    m_reroute = RerouteW::createReplaced(context, callContext, lpFileName);
+    if (m_reroute.isReplaced()) {
+      m_isDir = pathIsDirectory(m_reroute.fileName());
+      return true;
+    }
 
     // Notice since we are calling our patched GetFileAttributesW here this will also
     // check virtualized paths

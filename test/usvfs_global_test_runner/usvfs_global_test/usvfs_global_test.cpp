@@ -69,6 +69,31 @@ void write_content(const std::filesystem::path& path, const std::string_view con
   ofs << content;
 }
 
+// names of the files and folders directly in the given folder
+std::vector<std::string> list_names(const std::filesystem::path& folder)
+{
+  std::vector<std::string> names;
+  for (const auto& it : std::filesystem::directory_iterator{folder}) {
+    names.push_back(it.path().filename().string());
+  }
+  return names;
+}
+
+// try to open a file, returns the error code
+DWORD open_error(const std::filesystem::path& path, DWORD disposition)
+{
+  HandleGuard hdl = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, disposition,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+  return hdl == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+}
+
+// try to get the attributes of a file, returns the error code
+DWORD attributes_error(const std::filesystem::path& path)
+{
+  const DWORD attributes = GetFileAttributesW(path.c_str());
+  return attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+}
+
 TEST(BasicTest, SimpleTest)
 {
   const auto data = parameters.data();
@@ -201,6 +226,235 @@ TEST(SkipFilesTest, SkipFilesTest)
 
   // write to readme.skip should create a file in overwrite
   write_content(data / "readme.skip", "readme.skip in overwrite");
+}
+
+TEST(OverlayFolderTest, OverlayFolderTest)
+{
+  const auto saves = parameters.data() / "saves";
+
+  ASSERT_THAT(list_names(saves),
+              ::testing::UnorderedElementsAre("mod.sav", "real.sav", "shared.sav"));
+  ASSERT_CONTENT_EQ("mod mod.sav", saves / "mod.sav");
+  ASSERT_CONTENT_EQ("real real.sav", saves / "real.sav");
+  ASSERT_CONTENT_EQ("mod shared.sav", saves / "shared.sav");
+}
+
+// in the following tests, data/saves is replaced by a different folder. Most of the
+// files that are used also exist in the actual data/saves, the test runner checks that
+// these are left alone
+//
+// the tests share the same folder and rely on running in this order
+
+TEST(ReplaceFolderTest, List)
+{
+  const auto saves = parameters.data() / "saves";
+
+  ASSERT_THAT(list_names(saves),
+              ::testing::UnorderedElementsAre("AutoSave", "delete.sav", "handle.sav",
+                                              "profile.sav", "rename.sav",
+                                              "replaced.sav", "shared.sav"));
+  ASSERT_THAT(list_names(saves / "AutoSave"),
+              ::testing::UnorderedElementsAre("metadata.json", "sav.dat"));
+
+  // boost opens sub-folders relative to the handle of their parent
+  const boost::filesystem::path boost_saves{saves.native()};
+  std::vector<std::string> contents;
+  for (boost::filesystem::recursive_directory_iterator it{boost_saves};
+       it != boost::filesystem::recursive_directory_iterator{}; ++it) {
+    contents.push_back(it->path().filename().string());
+  }
+  ASSERT_THAT(contents, ::testing::UnorderedElementsAre(
+                            "AutoSave", "delete.sav", "handle.sav", "metadata.json",
+                            "profile.sav", "rename.sav", "replaced.sav", "sav.dat",
+                            "shared.sav"));
+
+  // searching for a name that only exists in the actual folder
+  WIN32_FIND_DATAW find_data;
+  ASSERT_EQ(INVALID_HANDLE_VALUE,
+            FindFirstFileW((saves / "real.sav").c_str(), &find_data));
+}
+
+TEST(ReplaceFolderTest, NotFound)
+{
+  const auto saves = parameters.data() / "saves";
+
+  // only in the actual folder
+  ASSERT_EQ(ERROR_FILE_NOT_FOUND, attributes_error(saves / "real.sav"));
+  ASSERT_EQ(ERROR_PATH_NOT_FOUND, attributes_error(saves / "RealOnly" / "sav.dat"));
+  ASSERT_EQ(ERROR_FILE_NOT_FOUND, open_error(saves / "real.sav", OPEN_EXISTING));
+  ASSERT_EQ(ERROR_FILE_NOT_FOUND, open_error(saves / "real.sav", TRUNCATE_EXISTING));
+
+  // only in the mod that is linked to the same folder
+  ASSERT_FALSE(exists(saves / "mod.sav"));
+}
+
+TEST(ReplaceFolderTest, PathForms)
+{
+  const auto saves  = parameters.data() / "saves";
+  const auto shared = saves / "shared.sav";
+  const auto longer = L"\\\\?\\" + shared.native();
+
+  ASSERT_CONTENT_EQ("profile shared.sav", shared);
+  ASSERT_CONTENT_EQ("profile shared.sav", longer);
+  ASSERT_CONTENT_EQ("profile shared.sav", shared.generic_wstring());
+  ASSERT_CONTENT_EQ("profile shared.sav",
+                    parameters.data() / "docs" / ".." / "saves" / "shared.sav");
+  ASSERT_CONTENT_EQ("profile shared.sav", saves / "AutoSave" / ".." / "shared.sav");
+
+  std::wstring upper = shared.native();
+  CharUpperW(upper.data());
+  ASSERT_CONTENT_EQ("profile shared.sav", upper);
+
+  // leaving the replaced folder
+  ASSERT_CONTENT_EQ("real real.txt", saves / ".." / "docs" / "real.txt");
+
+  // relative to the current directory
+  const auto previous = std::filesystem::current_path();
+  current_path(saves);
+  const bool real_exists = std::filesystem::exists("real.sav");
+  const auto content     = AssertContentEquals("profile shared.sav", "shared.sav");
+  current_path(previous);
+  ASSERT_FALSE(real_exists);
+  ASSERT_TRUE(content);
+}
+
+TEST(ReplaceFolderTest, Write)
+{
+  const auto saves = parameters.data() / "saves";
+
+  // overwrite
+  write_content(saves / "shared.sav", "overwritten");
+  ASSERT_CONTENT_EQ("overwritten", saves / "shared.sav");
+
+  // create
+  write_content(saves / "real.sav", "created");
+  ASSERT_CONTENT_EQ("created", saves / "real.sav");
+
+  // must fail and not create anything in the actual folder, where it does not exist
+  ASSERT_EQ(ERROR_FILE_EXISTS, open_error(saves / "profile.sav", CREATE_NEW));
+
+  // this folder only exists in the actual folder until it is created
+  write_content(saves / "RealOnly" / "sav.dat", "created");
+  ASSERT_FALSE(exists(saves / "RealOnly" / "sav.dat"));
+  ASSERT_TRUE(create_directory(saves / "RealOnly"));
+  write_content(saves / "RealOnly" / "sav.dat", "created");
+  ASSERT_CONTENT_EQ("created", saves / "RealOnly" / "sav.dat");
+}
+
+TEST(ReplaceFolderTest, Rename)
+{
+  const auto saves = parameters.data() / "saves";
+
+  write_content(saves / "rename.tmp", "renamed");
+  rename(saves / "rename.tmp", saves / "rename.sav");
+  ASSERT_FALSE(exists(saves / "rename.tmp"));
+  ASSERT_CONTENT_EQ("renamed", saves / "rename.sav");
+
+  // a folder that also exists in the actual folder, which must not show up afterwards
+  rename(saves / "AutoSave", saves / "ManualSave");
+  ASSERT_FALSE(exists(saves / "AutoSave"));
+  ASSERT_CONTENT_EQ("profile sav.dat", saves / "ManualSave" / "sav.dat");
+}
+
+TEST(ReplaceFolderTest, Copy)
+{
+  const auto saves = parameters.data() / "saves";
+
+  ASSERT_TRUE(copy_file(parameters.data() / "docs" / "real.txt", saves / "copied.sav"));
+  ASSERT_CONTENT_EQ("real real.txt", saves / "copied.sav");
+}
+
+TEST(ReplaceFolderTest, Delete)
+{
+  const auto saves = parameters.data() / "saves";
+
+  // not using std::filesystem::remove() because that one deletes by handle
+  ASSERT_TRUE(DeleteFileW((saves / "delete.sav").c_str()));
+  ASSERT_FALSE(exists(saves / "delete.sav"));
+
+  // deleted files are tracked for regular links, that must not get in the way here
+  write_content(saves / "delete.sav", "recreated");
+  ASSERT_CONTENT_EQ("recreated", saves / "delete.sav");
+  ASSERT_TRUE(remove(saves / "delete.sav"));
+  ASSERT_FALSE(exists(saves / "delete.sav"));
+
+  // only in the actual folder
+  ASSERT_FALSE(DeleteFileW((saves / "keep.sav").c_str()));
+  ASSERT_EQ(ERROR_FILE_NOT_FOUND, GetLastError());
+
+  ASSERT_TRUE(create_directories(saves / "Temp" / "sub"));
+  write_content(saves / "Temp" / "sub" / "sav.dat", "temporary");
+  ASSERT_EQ(3u, remove_all(saves / "Temp"));
+  ASSERT_FALSE(exists(saves / "Temp"));
+}
+
+// other links keep working normally while there is a replaced folder
+//
+TEST(ReplaceFolderTest, OtherLinks)
+{
+  const auto docs = parameters.data() / "docs";
+
+  ASSERT_THAT(list_names(docs), ::testing::UnorderedElementsAre("mod.txt", "real.txt"));
+  ASSERT_CONTENT_EQ("mod mod.txt", docs / "mod.txt");
+  ASSERT_CONTENT_EQ("real real.txt", docs / "real.txt");
+}
+
+TEST(ReplaceFolderTest, ChildProcess)
+{
+  std::wstring app(1024, L'\0');
+  app.resize(GetModuleFileNameW(nullptr, app.data(), static_cast<DWORD>(app.size())));
+
+  std::wstring command = L"\"" + app +
+                         L"\" --gtest_filter=ReplaceFolderChildTest.* "
+                         L"--gtest_brief=1 \"" +
+                         parameters.data().native() + L"\"";
+
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  ASSERT_TRUE(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0,
+                             nullptr, nullptr, &si, &pi));
+  HandleGuard process = pi.hProcess, thread = pi.hThread;
+  WaitForSingleObject(process, INFINITE);
+
+  DWORD exit_code = 99;
+  ASSERT_TRUE(GetExitCodeProcess(process, &exit_code));
+  ASSERT_EQ(0u, exit_code);
+  ASSERT_CONTENT_EQ("child", parameters.data() / "saves" / "child.sav");
+}
+
+// started by the previous test
+//
+TEST(ReplaceFolderChildTest, ReplaceFolderChildTest)
+{
+  const auto saves = parameters.data() / "saves";
+
+  ASSERT_FALSE(exists(saves / "keep.sav"));
+  ASSERT_CONTENT_EQ("profile profile.sav", saves / "profile.sav");
+
+  write_content(saves / "child.sav", "child");
+}
+
+// this is run multiple times with the links being added in a different order
+//
+TEST(ReplaceFolderOrderTest, ReplaceFolderOrderTest)
+{
+  const auto saves = parameters.data() / "saves";
+
+  ASSERT_THAT(list_names(saves), ::testing::UnorderedElementsAre(
+                                     "delete.sav", "profile.sav", "shared.sav"));
+  ASSERT_FALSE(exists(saves / "real.sav"));
+  ASSERT_CONTENT_EQ("profile shared.sav", saves / "shared.sav");
+
+  write_content(saves / "shared.sav", "overwritten");
+  write_content(saves / "real.sav", "created");
+  write_content(saves / "rename.tmp", "renamed");
+  rename(saves / "rename.tmp", saves / "renamed.sav");
+  ASSERT_TRUE(DeleteFileW((saves / "delete.sav").c_str()));
+
+  ASSERT_THAT(list_names(saves),
+              ::testing::UnorderedElementsAre("profile.sav", "real.sav", "renamed.sav",
+                                              "shared.sav"));
 }
 
 int main(int argc, char* argv[])
