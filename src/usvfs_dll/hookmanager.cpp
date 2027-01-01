@@ -223,6 +223,9 @@ void HookManager::installStub(HMODULE module1, HMODULE module2,
 
 void HookManager::initHooks()
 {
+  // has to be done before anything can use the hooks
+  keepReplacements(m_Context.redirectionTable());
+
   TrampolinePool::initialize();
 
   HookLib::TrampolinePool::instance().setBlock(true);
@@ -298,6 +301,9 @@ void HookManager::initHooks()
   installHook(ntdllMod, nullptr, "NtQueryInformationFile", hook_NtQueryInformationFile);
   installHook(ntdllMod, nullptr, "NtQueryInformationByName",
               hook_NtQueryInformationByName);
+  // this is called a lot, e.g. by SetFilePointer(), so only hook it if necessary
+  if (m_Context.redirectionTable()->hasFlag(shared::FLAG_REPLACE))
+    installHook(ntdllMod, nullptr, "NtSetInformationFile", hook_NtSetInformationFile);
   installHook(ntdllMod, nullptr, "NtOpenFile", hook_NtOpenFile);
   installHook(ntdllMod, nullptr, "NtCreateFile", hook_NtCreateFile);
   installHook(ntdllMod, nullptr, "NtClose", hook_NtClose);

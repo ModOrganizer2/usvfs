@@ -31,7 +31,11 @@ namespace usvfs
 namespace shared
 {
   static const TreeFlags FLAG_CREATETARGET = FLAG_FIRSTUSERFLAG + 0x00;
-}
+
+  // the link target replaces the directory, see LINKFLAG_REPLACE. Also set on the root
+  // of the tree once this was used, to avoid needless lookups
+  static const TreeFlags FLAG_REPLACE = FLAG_FIRSTUSERFLAG << 1;
+}  // namespace shared
 
 struct RedirectionDataLocal
 {
@@ -100,5 +104,23 @@ struct shared::SHMDataCreator<RedirectionData, RedirectionData>
 
 using RedirectionTree          = shared::DirectoryTree<RedirectionData>;
 using RedirectionTreeContainer = shared::TreeContainer<RedirectionTree>;
+
+/**
+ * @brief find the actual location of a path inside a directory that was linked with
+ *   LINKFLAG_REPLACE (or of that directory itself)
+ * @param table the redirection table
+ * @param path the absolute path to look up
+ * @return the path in the source of the link, which may not exist, or an empty string
+ *   if the path is not in such a directory
+ */
+std::wstring findReplacement(const RedirectionTreeContainer& table,
+                             const fs::path& path);
+
+/**
+ * @brief remember the currently replaced directories, so this process keeps using them
+ *   if the links are cleared or rebuilt
+ * @note not thread-safe, has to be called before installing any hooks
+ */
+void keepReplacements(const RedirectionTreeContainer& table);
 
 }  // namespace usvfs

@@ -266,12 +266,13 @@ private:
         newNode->m_Parent = base->m_Self;
         base->set(StringT(path.current(), allocator), newNode);
         return newNode;
-      } else if (overwrite) {
+      } else if (overwrite && !newNode->hasFlag(FLAG_LOCKED)) {
         newNode->m_Data  = createData<typename TreeT::DataT, T>(data, allocator);
         newNode->m_Flags = static_cast<usvfs::shared::TreeFlags>(flags);
         return newNode;
       } else {
-        // the node is already in the tree, overwrite is false, nothing to do
+        // the node is already in the tree and overwrite is false or the node is locked,
+        // nothing to do
         return {};
       }
     } else {

@@ -143,6 +143,30 @@ TEST(DirectoryTreeTest, VisitPath)
   EXPECT_EQ("bla", visitor.lastNode->name());
 }
 
+TEST(DirectoryTreeTest, LockedNode)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType tree(g_SHMName, 64 * 1024);
+
+  // a locked node can overwrite a regular one
+  EXPECT_NE(nullptr, tree.addDirectory(R"(C:\temp)", 1, 0x40).get());
+  EXPECT_NE(nullptr, tree.addDirectory(R"(C:\temp)", 2, FLAG_LOCKED).get());
+
+  // but not the other way around
+  EXPECT_EQ(nullptr, tree.addDirectory(R"(C:\TEMP)", 3, 0x40).get());
+  EXPECT_EQ(nullptr, tree.addFile(R"(C:\temp)", 4).get());
+
+  // nodes can still be added below
+  EXPECT_NE(nullptr, tree.addFile(R"(C:\temp\bla)", 5).get());
+
+  const auto node = tree->findNode(R"(C:\temp)");
+  ASSERT_NE(nullptr, node.get());
+  EXPECT_EQ(2, node->data());
+  EXPECT_TRUE(node->isDirectory());
+  EXPECT_TRUE(node->hasFlag(FLAG_LOCKED));
+  EXPECT_FALSE(node->hasFlag(0x40));
+}
+
 TEST(DirectoryTreeTest, WildCardFind)
 {
   shared_memory_object::remove(g_SHMName);

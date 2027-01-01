@@ -58,6 +58,14 @@ static const unsigned int LINKFLAG_FAILIFSKIPPED =
                  // the skip file suffixes or skip directories list in
                  // the sharedparameters class, those lists are checked during virtual
                  // linking
+static const unsigned int LINKFLAG_REPLACE =
+    0x00000020;  // if set, the source directory replaces the destination directory
+                 // instead of being merged with it, files in the actual destination
+                 // can't be seen or modified. Only relevant when linking directories,
+                 // always includes sub-directories. Fails if one directory contains the
+                 // other or if the destination is already replaced. Has to be linked
+                 // before starting a process, which then keeps it even if the links are
+                 // cleared
 
 extern "C"
 {

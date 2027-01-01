@@ -151,6 +151,20 @@ std::ostream& operator<<(std::ostream& os, POBJECT_ATTRIBUTES attr)
   return operator<<(os, *attr->ObjectName);
 }
 
+// same as usvfs::findReplacement() but for nt paths (starting with \??\)
+std::wstring findNtReplacement(const usvfs::HookContext::ConstPtr& context,
+                               const UnicodeString& inPath)
+{
+  LPCWSTR path = static_cast<LPCWSTR>(inPath);
+  if ((wcsncmp(path, LR"(\\?\)", 4) != 0) && (wcsncmp(path, LR"(\??\)", 4) != 0)) {
+    return {};
+  }
+
+  const std::wstring target =
+      usvfs::findReplacement(context->redirectionTable(), path + 4);
+  return target.empty() ? target : LR"(\??\)" + target;
+}
+
 RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
                              const usvfs::HookCallContext& callContext,
                              const UnicodeString& inPath)
@@ -160,6 +174,13 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
   result.redirected = false;
 
   if (callContext.active()) {
+    const std::wstring replacement = findNtReplacement(context, inPath);
+    if (!replacement.empty()) {
+      result.path       = replacement;
+      result.redirected = true;
+      return result;
+    }
+
     // see if the file exists in the redirection tree
     std::string lookupPath = ush::string_cast<std::string>(
         static_cast<LPCWSTR>(result.path) + 4, ush::CodePage::UTF8);
@@ -428,6 +449,13 @@ void gatherVirtualEntries(const UnicodeString& dirName,
       (wcsncmp(dirNameW, LR"(\??\)", 4) == 0)) {
     dirNameW += 4;
   }
+
+  // a replaced directory has no virtual entries, the regular search is already using
+  // the source of the link
+  if (!usvfs::findReplacement(redir, dirNameW).empty()) {
+    return;
+  }
+
   auto node = redir->findNode(boost::filesystem::path(dirNameW));
   if (node.get() != nullptr) {
     std::string searchPattern =
@@ -1083,6 +1111,80 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationByName(
     res = ::NtQueryInformationByName(ObjectAttributes, IoStatusBlock, FileInformation,
                                      Length, FileInformationClass);
     POST_REALCALL
+  }
+
+  HOOK_END
+  return res;
+}
+
+DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtSetInformationFile(
+    HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation,
+    ULONG Length, FILE_INFORMATION_CLASS FileInformationClass)
+{
+  // renaming and hard linking by handle, also used by ReplaceFile(). The other hooks
+  // don't see the new name because it is not in the object attributes
+  const bool hasNewName = FileInformationClass == FileRenameInformation ||
+                          FileInformationClass == FileRenameInformationEx ||
+                          FileInformationClass == FileLinkInformation ||
+                          FileInformationClass == FileLinkInformationEx;
+
+  // the structure used to create links has the same layout
+  const auto* info = reinterpret_cast<const FILE_RENAME_INFORMATION*>(FileInformation);
+
+  constexpr ULONG headerSize = offsetof(FILE_RENAME_INFORMATION, FileName);
+
+  // leave invalid parameters to the original function
+  if (!hasNewName || info == nullptr || Length < headerSize ||
+      info->FileNameLength > Length - headerSize ||
+      info->FileNameLength > std::numeric_limits<USHORT>::max()) {
+    return ::NtSetInformationFile(FileHandle, IoStatusBlock, FileInformation, Length,
+                                  FileInformationClass);
+  }
+
+  PreserveGetLastError ntFunctionsDoNotChangeGetLastError;
+
+  NTSTATUS res = STATUS_NO_SUCH_FILE;
+
+  HOOK_START
+
+  UNICODE_STRING newName;
+  newName.Length        = static_cast<USHORT>(info->FileNameLength);
+  newName.MaximumLength = newName.Length;
+  newName.Buffer        = const_cast<PWSTR>(info->FileName);
+
+  UnicodeString path = ntdllHandleTracker.lookup(info->RootDirectory);
+  path.appendPath(&newName);
+
+  // only replaced directories are handled, other links are left alone
+  const std::wstring target = findNtReplacement(READ_CONTEXT(), path);
+
+  std::vector<char> buffer;
+  if (!target.empty()) {
+    const ULONG nameSize = static_cast<ULONG>(target.size() * sizeof(WCHAR));
+    buffer.resize(sizeof(FILE_RENAME_INFORMATION) + nameSize);
+    memcpy(buffer.data(), info, headerSize);
+
+    auto* newInfo = reinterpret_cast<FILE_RENAME_INFORMATION*>(buffer.data());
+
+    newInfo->RootDirectory  = nullptr;
+    newInfo->FileNameLength = nameSize;
+    memcpy(newInfo->FileName, target.data(), nameSize);
+
+    FileInformation = newInfo;
+    Length          = static_cast<ULONG>(buffer.size());
+  }
+
+  PRE_REALCALL
+  res = ::NtSetInformationFile(FileHandle, IoStatusBlock, FileInformation, Length,
+                               FileInformationClass);
+  POST_REALCALL
+
+  if (!target.empty()) {
+    LOG_CALL()
+        .PARAMWRAP(res)
+        .PARAM(FileInformationClass)
+        .addParam("input_path", path)
+        .addParam("reroute_path", target);
   }
 
   HOOK_END

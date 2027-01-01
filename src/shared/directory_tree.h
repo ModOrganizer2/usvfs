@@ -138,6 +138,7 @@ typedef uint8_t TreeFlags;
 
 static const TreeFlags FLAG_DIRECTORY     = 0x01;
 static const TreeFlags FLAG_DUMMY         = 0x02;
+static const TreeFlags FLAG_LOCKED        = 0x04;  // can't be overwritten once added
 static const TreeFlags FLAG_FIRSTUSERFLAG = 0x10;
 
 struct MissingThrowT

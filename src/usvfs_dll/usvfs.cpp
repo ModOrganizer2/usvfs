@@ -710,7 +710,24 @@ static usvfs::shared::TreeFlags convertRedirectionFlags(unsigned int flags)
   if (flags & LINKFLAG_CREATETARGET) {
     result |= usvfs::shared::FLAG_CREATETARGET;
   }
+  if (flags & LINKFLAG_REPLACE) {
+    // locked so regular links that are added later, which may well include this
+    // directory, don't turn it back into a merged one
+    result |= usvfs::shared::FLAG_REPLACE | usvfs::shared::FLAG_LOCKED;
+  }
   return result;
+}
+
+/**
+ * @brief check if one of the directories is the same as or inside of the other one
+ */
+static bool directoriesOverlap(LPCWSTR lhs, LPCWSTR rhs)
+{
+  // these end with a separator, so c:\foo is not mistaken for a parent of c:\foobar
+  const auto lhsPath = (std::filesystem::path(lhs) / L"").lexically_normal().wstring();
+  const auto rhsPath = (std::filesystem::path(rhs) / L"").lexically_normal().wstring();
+
+  return ba::istarts_with(lhsPath, rhsPath) || ba::istarts_with(rhsPath, lhsPath);
 }
 
 BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
@@ -721,6 +738,20 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
     if ((flags & LINKFLAG_FAILIFEXISTS) && winapi::ex::wide::fileExists(destination)) {
       SetLastError(ERROR_FILE_EXISTS);
       return FALSE;
+    }
+
+    if (flags & LINKFLAG_REPLACE) {
+      // nested hooks would reroute paths more than once
+      if (directoriesOverlap(source, destination)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+      }
+
+      // the existing link stays in effect, so this one would do nothing
+      if (!usvfs::findReplacement(context->redirectionTable(), destination).empty()) {
+        SetLastError(ERROR_ALREADY_EXISTS);
+        return FALSE;
+      }
     }
 
     if (!assertPathExists(context->redirectionTable(), destination)) {
@@ -734,7 +765,14 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
     context->redirectionTable().addDirectory(
         destination, usvfs::RedirectionDataLocal(sourceU8),
         usvfs::shared::FLAG_DIRECTORY | convertRedirectionFlags(flags),
-        (flags & LINKFLAG_CREATETARGET) != 0);
+        (flags & (LINKFLAG_CREATETARGET | LINKFLAG_REPLACE)) != 0);
+
+    if (flags & LINKFLAG_REPLACE) {
+      // the content is looked up in the source when it is accessed
+      context->redirectionTable()->setFlag(ush::FLAG_REPLACE);
+      context->updateParameters();
+      return TRUE;
+    }
 
     const auto skipDirectories  = context->skipDirectories();
     const auto skipFileSuffixes = context->skipFileSuffixes();
