@@ -32,9 +32,8 @@ namespace shared
 {
   static const TreeFlags FLAG_CREATETARGET = FLAG_FIRSTUSERFLAG + 0x00;
 
-  // the link target replaces the directory, see LINKFLAG_REPLACE. This is also set on
-  // the root of the tree once there was any such directory, so there is next to no cost
-  // if the feature is not used
+  // the link target replaces the directory, see LINKFLAG_REPLACE. Also set on the root
+  // of the tree once this was used, to avoid needless lookups
   static const TreeFlags FLAG_REPLACE = FLAG_FIRSTUSERFLAG << 1;
 }  // namespace shared
 
@@ -118,10 +117,9 @@ std::wstring findReplacement(const RedirectionTreeContainer& table,
                              const fs::path& path);
 
 /**
- * @brief remember the directories that are currently replaced for the lifetime of this
- *   process, findReplacement() then uses these even if the links are cleared, which
- *   also happens temporarily when they are rebuilt while the process is running
- * @note this is not thread-safe, it has to be called before installing any hooks
+ * @brief remember the currently replaced directories, so this process keeps using them
+ *   if the links are cleared or rebuilt
+ * @note not thread-safe, has to be called before installing any hooks
  */
 void keepReplacements(const RedirectionTreeContainer& table);
 

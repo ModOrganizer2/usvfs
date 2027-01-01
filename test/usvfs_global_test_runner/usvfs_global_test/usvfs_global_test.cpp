@@ -342,11 +342,9 @@ TEST(ReplaceFolderTest, Write)
 {
   const auto saves = parameters.data() / "saves";
 
-  // overwrite
   write_content(saves / "shared.sav", "overwritten");
   ASSERT_CONTENT_EQ("overwritten", saves / "shared.sav");
 
-  // create
   write_content(saves / "real.sav", "created");
   ASSERT_CONTENT_EQ("created", saves / "real.sav");
 
@@ -521,7 +519,6 @@ TEST(ReplaceFolderClearTest, ReplaceFolderClearTest)
   ASSERT_TRUE(SetEvent(started));
   ASSERT_EQ(WAIT_OBJECT_0, WaitForSingleObject(cleared, 30000));
 
-  // regular links are gone
   ASSERT_FALSE(exists(docs / "mod.txt"));
 
   // the replaced folder is not

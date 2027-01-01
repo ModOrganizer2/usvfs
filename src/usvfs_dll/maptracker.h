@@ -604,9 +604,8 @@ public:
     };
     Open open = Open::existing;
 
-    // in a replaced directory only the source matters, so the original call does the
-    // right thing for every disposition once it is rerouted. In particular this must
-    // not return false, the caller might then use the path of the actual destination
+    // always reroute inside a replaced directory, if this returned false the caller
+    // might use the path of the actual destination
     m_reroute = RerouteW::createReplaced(context, callContext, lpFileName);
     if (m_reroute.isReplaced()) {
       m_isDir = pathIsDirectory(m_reroute.fileName());

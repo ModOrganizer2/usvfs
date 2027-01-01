@@ -60,20 +60,12 @@ static const unsigned int LINKFLAG_FAILIFSKIPPED =
                  // linking
 static const unsigned int LINKFLAG_REPLACE =
     0x00000020;  // if set, the source directory replaces the destination directory
-                 // instead of being merged with it: any path below the destination is
-                 // looked up in the source and only there, whether it exists or not,
-                 // so files in the actual destination can't be seen or modified.
-                 // only relevant when linking directories, always includes
-                 // sub-directories. Skip lists and other links to the destination or
-                 // below it have no effect, no matter which one is added first.
-                 // linking fails if one of the directories contains the other one
-                 // (ERROR_INVALID_PARAMETER) or if the destination is already replaced
-                 // or inside a replaced directory (ERROR_ALREADY_EXISTS), the first
-                 // link is kept until usvfsClearVirtualMappings() is called.
-                 // This has to be linked before starting the processes that use it,
-                 // otherwise renaming files by handle isn't covered. A process keeps
-                 // using the replaced directories it was started with, even if the
-                 // links are cleared or changed while it is running
+                 // instead of being merged with it, files in the actual destination
+                 // can't be seen or modified. Only relevant when linking directories,
+                 // always includes sub-directories. Fails if one directory contains the
+                 // other or if the destination is already replaced. Has to be linked
+                 // before starting a process, which then keeps it even if the links are
+                 // cleared
 
 extern "C"
 {

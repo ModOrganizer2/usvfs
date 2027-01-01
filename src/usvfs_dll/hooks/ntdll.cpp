@@ -1121,9 +1121,8 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtSetInformationFile(
     HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation,
     ULONG Length, FILE_INFORMATION_CLASS FileInformationClass)
 {
-  // renaming and hard linking by handle is also what ReplaceFile() ends up doing. The
-  // new name is part of the information instead of the usual object attributes, so none
-  // of the other hooks know about it
+  // renaming and hard linking by handle, also used by ReplaceFile(). The other hooks
+  // don't see the new name because it is not in the object attributes
   const bool hasNewName = FileInformationClass == FileRenameInformation ||
                           FileInformationClass == FileRenameInformationEx ||
                           FileInformationClass == FileLinkInformation ||
